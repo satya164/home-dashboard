@@ -92,10 +92,14 @@ function buildServiceMap(containers: Docker.ContainerInfo[]) {
       .filter((l) => l.startsWith(traefikServicePrefix))
       .map((l) => l.slice(traefikServicePrefix.length).split('.')[0]);
 
+    const service = labels['com.docker.compose.service'];
+    const project = labels['com.docker.compose.project'];
+
     const keys = new Set([
       name,
-      labels['com.docker.compose.service'],
+      service,
       labels['com.docker.stack.service.name'],
+      service && project ? `${service}-${project}` : undefined,
       ...traefikServices,
     ]);
 
