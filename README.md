@@ -136,6 +136,18 @@ Run the app:
 npm run dev
 ```
 
+To run the app against a remote Docker host, first forward the remote Docker socket to a local port:
+
+```bash
+ssh -NL 2375:/var/run/docker.sock user@remote-docker-host
+```
+
+Then run the app with the `DOCKER_HOST` environment variable set:
+
+```bash
+DOCKER_HOST=tcp://127.0.0.1:2375 npm run dev
+```
+
 To build the Docker image:
 
 ```bash
