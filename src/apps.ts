@@ -68,7 +68,7 @@ export async function discoverApps(config: Config): Promise<App[]> {
           id: name,
           container: name,
           image: getImageName(container),
-          icon: undefined,
+          icon: custom?.icon,
           name: displayName,
           url,
         };
