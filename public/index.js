@@ -89,8 +89,103 @@ async function checkStatus() {
 function addSearch() {
   const search = document.getElementById('search');
   const grid = document.getElementById('app-grid');
+  const apps = Array.from(grid.querySelectorAll('.app-tile'));
+
+  if (!apps.length) {
+    return;
+  }
+
+  const pagination = document.createElement('nav');
+
+  pagination.className = 'pagination';
+  pagination.setAttribute('aria-label', 'App pages');
+  grid.after(pagination);
+
+  let results = apps;
+  let numtiles;
+  let pageSize;
+  let start = 0;
+
+  function showPage(index) {
+    const page = Math.floor(index / pageSize);
+
+    start = page * pageSize;
+
+    apps.forEach((app, i) => {
+      app.hidden = i < start || i >= start + pageSize;
+    });
+
+    const count =
+      results.length > pageSize ? Math.ceil(results.length / pageSize) : 0;
+
+    if (pagination.childElementCount !== count) {
+      pagination.replaceChildren();
+
+      for (let i = 0; i < count; i++) {
+        const button = document.createElement('button');
+
+        button.setAttribute('aria-label', `Page ${i + 1} of ${count}`);
+
+        button.addEventListener('click', () => {
+          const focused = grid.querySelector('[data-focus="true"]');
+
+          focused?.removeAttribute('data-focus');
+
+          showPage(i * pageSize);
+        });
+
+        pagination.appendChild(button);
+      }
+    }
+
+    pagination.querySelector('[aria-current]')?.removeAttribute('aria-current');
+
+    const current = pagination.children[page];
+
+    current?.setAttribute('aria-current', 'page');
+    current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+
+  const observer = new ResizeObserver(() => {
+    const style = getComputedStyle(grid);
+
+    const tracks = style.gridTemplateColumns.split(' ');
+
+    const gap = parseFloat(style.rowGap);
+    const rowHeight = parseFloat(tracks[0]) + gap;
+
+    const occupied =
+      grid.parentElement.offsetHeight -
+      grid.offsetHeight -
+      pagination.offsetHeight;
+
+    const height = window.innerHeight - occupied;
+    const rowsThatFit = (space) =>
+      Math.max(1, Math.min(3, Math.floor((space + gap) / rowHeight)));
+
+    numtiles = tracks.length;
+    pagination.hidden = apps.length <= numtiles * rowsThatFit(height);
+
+    const rows = rowsThatFit(height - pagination.offsetHeight);
+
+    pageSize = numtiles * rows;
+    grid.style.gridTemplateRows = pagination.hidden
+      ? ''
+      : `repeat(${rows}, 1fr)`;
+
+    const focused = grid.querySelector('[data-focus="true"], :focus');
+
+    showPage(focused ? results.indexOf(focused) : start);
+  });
+
+  observer.observe(document.body);
+  observer.observe(document.getElementById('system-info'));
 
   document.addEventListener('keydown', (event) => {
+    if (event.key === ' ' && pagination.contains(event.target)) {
+      return;
+    }
+
     if (event.key.length === 1) {
       search.focus();
     } else {
@@ -122,12 +217,6 @@ function addSearch() {
             // Prevent the default behavior of moving the cursor
             event.preventDefault();
 
-            const results = Array.from(
-              grid.querySelectorAll(
-                '.app-tile:not([data-match="none"])'
-              )
-            );
-
             if (results.length) {
               const focused = results.find(
                 (app) =>
@@ -137,22 +226,12 @@ function addSearch() {
               const index = results.indexOf(focused);
 
               if (index === -1) {
-                results[0].dataset.focus = 'true';
-              } else {
-                // Count the number of tiles in the first row
-                let numtiles = 0;
+                results[start].dataset.focus = 'true';
 
-                for (let i = 0; i < results.length; i++) {
-                  if (
-                    results[i].getBoundingClientRect().top !==
-                    results[0].getBoundingClientRect().top
-                  ) {
-                    break;
-                  }
-
-                  numtiles++;
+                if (pagination.contains(event.target)) {
+                  results[start].focus();
                 }
-
+              } else {
                 const numrows = Math.ceil(results.length / numtiles);
                 const currentrow = Math.floor(index / numtiles);
 
@@ -180,7 +259,7 @@ function addSearch() {
                       // The last row may not be full
                       // So we need to adjust if we're on the first row,
                       // and cycling to the last row
-                      const delta = results.length % numtiles;
+                      const delta = results.length % numtiles || numtiles;
                       const position = index % numtiles;
 
                       if (currentrow === 0) {
@@ -217,15 +296,18 @@ function addSearch() {
                 const item = results[next];
 
                 if (item) {
+                  const activeElement = document.activeElement;
+
+                  if (next < start || next >= start + pageSize) {
+                    showPage(next);
+                  }
+
                   focused.dataset.focus = 'false';
                   item.dataset.focus = 'true';
 
                   // If the previous item was focused, then move the focus to the next item
                   // Also add the focus if no element (such as search input) is focused
-                  if (
-                    !document.activeElement ||
-                    focused === document.activeElement
-                  ) {
+                  if (!activeElement || focused === activeElement) {
                     item.focus();
                   }
                 }
@@ -253,7 +335,6 @@ function addSearch() {
 
   search.addEventListener('input', (event) => {
     const query = event.target.value.toLowerCase();
-    const apps = grid.querySelectorAll('.app-tile');
 
     apps.forEach((app) => {
       const name = app.querySelector('.app-name');
@@ -293,7 +374,7 @@ function addSearch() {
 
     // Sort the items based on the match if there is a query
     // Otherwise, sort based on the original index
-    const sorted = Array.from(apps).sort((a, b) => {
+    apps.sort((a, b) => {
       const aIndex = Number(a.dataset.index);
       const bIndex = Number(b.dataset.index);
 
@@ -313,22 +394,14 @@ function addSearch() {
     });
 
     // Update the grid with the sorted items
-    const elements = document.createDocumentFragment();
+    grid.replaceChildren(...apps);
 
-    sorted.forEach((app) => {
-      elements.appendChild(app);
-    });
-
-    grid.innerHTML = '';
-    grid.appendChild(elements);
+    results = apps.filter((app) => app.dataset.match !== 'none');
+    showPage(0);
 
     // Move the focus to the first matched item
-    const first = grid.querySelector(
-      '.app-tile:not([data-match="none"]):not([data-match="unknown"])'
-    );
-
-    if (first) {
-      first.dataset.focus = 'true';
+    if (query && results.length) {
+      results[0].dataset.focus = 'true';
     }
   });
 }
