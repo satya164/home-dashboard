@@ -118,6 +118,7 @@ main {
   outline: none;
   color: inherit;
   font: inherit;
+  line-height: 1.1875rem;
   text-align: center;
   width: 100%;
   max-width: 100%;
@@ -208,6 +209,8 @@ main {
 
 .app-icon {
   width: 3rem;
+  height: 3rem;
+  object-fit: contain;
   translate: 0 calc(-1 * var(--unit));
   transform: scale(1);
   transition: transform var(--transition);
@@ -218,6 +221,7 @@ main {
   bottom: calc(var(--unit) * 3);
   text-shadow: var(--shadow-text);
   font-size: var(--font-size-sm);
+  line-height: 1rem;
   font-weight: 400;
   text-align: left;
   text-transform: none;
@@ -309,11 +313,19 @@ main {
   justify-content: center;
   flex-direction: row;
   flex-wrap: wrap;
+  height: 1rem;
   margin-top: calc(var(--unit) * 2);
   gap: calc(var(--unit) * 2);
   font-size: var(--font-size-sm);
+  line-height: 1rem;
   font-weight: 400;
   transition: opacity var(--transition);
+}
+
+@media (width < 560px) {
+  .system-info {
+    height: 3rem;
+  }
 }
 
 .system-info[data-visible='false'] {

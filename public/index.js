@@ -44,9 +44,9 @@ async function fetchSystemInfo() {
 
   const section = document.getElementById('system-info');
 
-  if (info.length) {
-    section.innerHTML = '';
+  section.replaceChildren();
 
+  if (info.length) {
     info.forEach((it) => {
       const element = document.createElement('label');
       const label = document.createElement('span');
@@ -69,7 +69,6 @@ async function fetchSystemInfo() {
 
     section.dataset.visible = 'true';
   } else {
-    section.innerHTML = '&nbsp;';
     section.dataset.visible = 'false';
   }
 }
@@ -146,7 +145,7 @@ function addSearch() {
     current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
 
-  const observer = new ResizeObserver(() => {
+  function layout() {
     const style = getComputedStyle(grid);
 
     const tracks = style.gridTemplateColumns.split(' ');
@@ -176,10 +175,11 @@ function addSearch() {
     const focused = grid.querySelector('[data-focus="true"], :focus');
 
     showPage(focused ? results.indexOf(focused) : start);
-  });
+  }
 
-  observer.observe(document.body);
-  observer.observe(document.getElementById('system-info'));
+  layout();
+
+  new ResizeObserver(layout).observe(document.body);
 
   document.addEventListener('keydown', (event) => {
     if (event.key === ' ' && pagination.contains(event.target)) {
@@ -428,7 +428,8 @@ function resolveIcons() {
   });
 }
 
+addSearch();
+
 fetchSystemInfo();
 checkStatus();
-addSearch();
 resolveIcons();

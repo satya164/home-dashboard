@@ -1,11 +1,7 @@
 import fs from 'node:fs';
 import http from 'node:http';
 import { join, normalize, resolve } from 'node:path';
-import {
-  discoverApps,
-  getStatuses,
-  subscribeIcons,
-} from './apps.ts';
+import { discoverApps, getStatuses, subscribeIcons } from './apps.ts';
 import { loadConfig } from './config.ts';
 import { render } from './render.ts';
 import { getSystemInfo } from './system.ts';
@@ -57,7 +53,11 @@ async function index(res: http.ServerResponse) {
   res.end();
 }
 
-async function api(pathname: string, req: http.IncomingMessage, res: http.ServerResponse) {
+async function api(
+  pathname: string,
+  req: http.IncomingMessage,
+  res: http.ServerResponse
+) {
   switch (pathname) {
     case '/api/system-info': {
       const system = await getSystemInfo();

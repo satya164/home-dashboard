@@ -27,10 +27,11 @@ export function render(config: z.infer<typeof schema>, apps: App[]) {
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
         <link
-          href="https://fonts.googleapis.com/css2?family=Roboto+Slab:wght@400&display=swap"
+          href="https://fonts.googleapis.com/css2?family=Roboto+Slab:wght@400&display=optional"
           rel="stylesheet"
         />
         <link rel="stylesheet" href="style.css" />
+        <script src="/index.js" defer blocking="render"></script>
       </head>
       <body
         ${wallpaper
@@ -60,7 +61,10 @@ export function render(config: z.infer<typeof schema>, apps: App[]) {
                           rel="noopener noreferrer"
                           class="app-tile"
                         >
-                          <img class="app-icon" src=${app.icon ? `/icons/${app.icon}` : '/box.svg'} />
+                          <img
+                            class="app-icon"
+                            src=${app.icon ? `/icons/${app.icon}` : '/box.svg'}
+                          />
                           <div class="app-name">${app.name}</div>
                           <span class="app-status"></span>
                         </a>
@@ -68,12 +72,13 @@ export function render(config: z.infer<typeof schema>, apps: App[]) {
                     )
                     .join('')}
             </section>
-            <section data-visible="false" id="system-info" class="system-info">
-              &nbsp;
-            </section>
+            <section
+              data-visible="false"
+              id="system-info"
+              class="system-info"
+            ></section>
           </div>
         </main>
-        <script src="/index.js"></script>
       </body>
     </html>
   `;
