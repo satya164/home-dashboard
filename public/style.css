@@ -1,7 +1,9 @@
 /* CSS Reset */
 html {
   box-sizing: border-box;
-  font-family: 'Roboto Slab', serif;
+  font-family:
+    'Roboto Slab', Rockwell, 'Rockwell Nova', 'DejaVu Serif', 'Sitka Small',
+    serif;
   font-size: 16px;
 }
 
