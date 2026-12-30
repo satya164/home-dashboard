@@ -290,6 +290,10 @@ main {
   cursor: pointer;
 }
 
+.pagination button:focus-visible {
+  outline: none;
+}
+
 .pagination button::before {
   content: '';
   width: var(--unit);
@@ -299,6 +303,11 @@ main {
   transition:
     width var(--transition),
     background-color var(--transition);
+}
+
+.pagination button:focus-visible::before {
+  outline: 2px solid var(--color-text-muted);
+  outline-offset: 2px;
 }
 
 .pagination button[aria-current='page']::before {
