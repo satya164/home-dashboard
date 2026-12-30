@@ -2,9 +2,8 @@ import { execFile } from 'node:child_process';
 import fs from 'node:fs';
 import { readFile, statfs } from 'node:fs/promises';
 import os from 'node:os';
-import { setTimeout } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import type { MemoryPressure, SystemInfo } from './types.ts';
+import type { CpuTimes, MemoryPressure, SystemInfo } from './types.ts';
 
 const execFileAsync = promisify(execFile);
 const HOST_PROC = '/host/proc';
@@ -19,6 +18,14 @@ const MACOS_MEMORY_PRESSURE = new Map<number, MemoryPressure>([
 const useHostProc = fs.existsSync(HOST_PROC);
 const useHostRootfs = fs.existsSync(HOST_ROOTFS);
 
+const CPU_SAMPLE_INTERVAL = 5000;
+const CPU_SAMPLE_COUNT = 12;
+
+const cpuSamples: CpuTimes[] = [];
+
+sampleCpuTimes();
+setInterval(sampleCpuTimes, CPU_SAMPLE_INTERVAL);
+
 export async function getSystemInfo(): Promise<SystemInfo> {
   const [cpu, ram, storage] = await Promise.all([
     getCpuUsage(),
@@ -26,40 +33,38 @@ export async function getSystemInfo(): Promise<SystemInfo> {
     getDiskUsage(),
   ]);
 
-  return {
-    cpu: cpu?.usage ?? null,
-    cpuCount: cpu?.count ?? null,
-    ram,
-    storage,
-  };
+  return { cpu, ram, storage };
+}
+
+async function sampleCpuTimes() {
+  const times = await getCpuTimes();
+
+  if (!times) {
+    return;
+  }
+
+  cpuSamples.push(times);
+
+  if (cpuSamples.length > CPU_SAMPLE_COUNT) {
+    cpuSamples.shift();
+  }
 }
 
 async function getCpuUsage() {
-  const start = await getCpuTimes();
-
-  if (!start?.count) {
-    return null;
-  }
-
-  await setTimeout(1000);
-
+  const start = cpuSamples.at(0);
   const end = await getCpuTimes();
 
-  if (end?.count !== start.count) {
+  if (!start || !end) {
     return null;
   }
 
   const busy = end.busy - start.busy;
   const total = end.total - start.total;
 
-  if (total > 0 && busy >= 0 && busy <= total) {
-    return { usage: (busy / total) * 100 * end.count, count: end.count };
-  }
-
-  return null;
+  return total > 0 && busy >= 0 && busy <= total ? (busy / total) * 100 : null;
 }
 
-async function getCpuTimes() {
+async function getCpuTimes(): Promise<CpuTimes | null> {
   if (useHostProc || process.platform === 'linux') {
     const proc = useHostProc ? HOST_PROC : '/proc';
 
@@ -70,26 +75,23 @@ async function getCpuTimes() {
         .slice(1)
         .map(Number);
 
-      const count = stat.match(/^cpu\d+\s/gm)?.length ?? 0;
       const busy = user + nice + system + irq + softirq;
 
-      return { busy, total: busy + idle + wait + steal, count };
+      return { busy, total: busy + idle + wait + steal };
     } catch {
       return null;
     }
   }
 
-  const cpus = os.cpus();
-
   let busy = 0;
   let idle = 0;
 
-  for (const { times } of cpus) {
+  for (const { times } of os.cpus()) {
     busy += times.user + times.nice + times.sys + times.irq;
     idle += times.idle;
   }
 
-  return { busy, total: busy + idle, count: cpus.length };
+  return { busy, total: busy + idle };
 }
 
 async function getRamUsage() {

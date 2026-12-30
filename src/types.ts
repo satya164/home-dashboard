@@ -13,9 +13,13 @@ export type AppStatus = {
 
 export type MemoryPressure = 'normal' | 'warning' | 'critical';
 
+export type CpuTimes = {
+  busy: number;
+  total: number;
+};
+
 export type SystemInfo = {
   cpu: number | null;
-  cpuCount: number | null;
   ram: {
     used: number;
     total: number;
