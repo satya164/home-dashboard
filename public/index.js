@@ -40,7 +40,7 @@ async function fetchSystemInfo() {
   if (typeof system.cpu === 'number') {
     const label = 'CPU';
     const value = `${system.cpu.toFixed(2)}%`;
-    const status = getUsageStatus(system.cpu);
+    const status = getUsageStatus(system.cpu / system.cpuCount);
 
     info.push({ label, value, status });
   }

@@ -26,13 +26,18 @@ export async function getSystemInfo(): Promise<SystemInfo> {
     getDiskUsage(),
   ]);
 
-  return { cpu, ram, storage };
+  return {
+    cpu: cpu?.usage ?? null,
+    cpuCount: cpu?.count ?? null,
+    ram,
+    storage,
+  };
 }
 
 async function getCpuUsage() {
   const start = await getCpuTimes();
 
-  if (!start) {
+  if (!start?.count) {
     return null;
   }
 
@@ -40,14 +45,18 @@ async function getCpuUsage() {
 
   const end = await getCpuTimes();
 
-  if (!end) {
+  if (end?.count !== start.count) {
     return null;
   }
 
   const busy = end.busy - start.busy;
   const total = end.total - start.total;
 
-  return total > 0 && busy >= 0 && busy <= total ? (busy / total) * 100 : null;
+  if (total > 0 && busy >= 0 && busy <= total) {
+    return { usage: (busy / total) * 100 * end.count, count: end.count };
+  }
+
+  return null;
 }
 
 async function getCpuTimes() {
@@ -61,23 +70,26 @@ async function getCpuTimes() {
         .slice(1)
         .map(Number);
 
+      const count = stat.match(/^cpu\d+\s/gm)?.length ?? 0;
       const busy = user + nice + system + irq + softirq;
 
-      return { busy, total: busy + idle + wait + steal };
+      return { busy, total: busy + idle + wait + steal, count };
     } catch {
       return null;
     }
   }
 
+  const cpus = os.cpus();
+
   let busy = 0;
   let idle = 0;
 
-  for (const { times } of os.cpus()) {
+  for (const { times } of cpus) {
     busy += times.user + times.nice + times.sys + times.irq;
     idle += times.idle;
   }
 
-  return { busy, total: busy + idle };
+  return { busy, total: busy + idle, count: cpus.length };
 }
 
 async function getRamUsage() {

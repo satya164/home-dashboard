@@ -15,6 +15,7 @@ export type MemoryPressure = 'normal' | 'warning' | 'critical';
 
 export type SystemInfo = {
   cpu: number | null;
+  cpuCount: number | null;
   ram: {
     used: number;
     total: number;
