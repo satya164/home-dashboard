@@ -32,12 +32,17 @@ services:
     restart: unless-stopped
 ```
 
+For the `/host/rootfs` volume mount:
+
+- When using Podman, use `/:/host/rootfs:ro,rbind` to include existing submounts.
+- On Linux, append `,rslave` to see new mounts without restarting the container. This requires the root mount to be shared or slave (check with `findmnt -o TARGET,PROPAGATION /`).
+
 Make sure to replace `./config`, `./public/icons`, and `./public/wallpapers` with the path to the directories where the configuration and assets are stored.
 
 The following volume mounts are needed for full functionality:
 
 - `/var/run/docker.sock` — to discover running containers and their status
-- `/proc` → `/host/proc` — host CPU and RAM metrics
+- `/proc` → `/host/proc` — host CPU, RAM metrics and mount list
 - `/` → `/host/rootfs` — host disk usage
 
 ## Configuration
@@ -182,6 +187,6 @@ podman run -p 3096:3096 \
   -v ./public/wallpapers:/app/public/wallpapers \
   -v /run/podman/podman.sock:/var/run/docker.sock:ro \
   -v /proc:/host/proc:ro \
-  -v /:/host/rootfs:ro \
+  -v /:/host/rootfs:ro,rbind \
   ghcr.io/satya164/home-dashboard:main
 ```

@@ -1,3 +1,37 @@
+const byteUnits = ['B', 'kB', 'MB', 'GB', 'TB', 'PB', 'EB'];
+
+function formatBytes(bytes) {
+  let value = bytes;
+  let unit = 0;
+
+  while (Number(value.toFixed(2)) >= 1000 && unit < byteUnits.length - 1) {
+    value /= 1000;
+    unit++;
+  }
+
+  return `${value.toFixed(unit === 0 ? 0 : 2)} ${byteUnits[unit]}`;
+}
+
+function getUsageStatus(percentage) {
+  return percentage >= 90 ? 'danger' : percentage >= 70 ? 'warning' : null;
+}
+
+function getUsageInfo(label, { used, total, pressure }) {
+  const value = `${formatBytes(used)} / ${formatBytes(total)}`;
+
+  let status = null;
+
+  if (pressure === undefined) {
+    status = getUsageStatus((used / total) * 100);
+  } else if (pressure === 'critical') {
+    status = 'danger';
+  } else if (pressure === 'warning') {
+    status = 'warning';
+  }
+
+  return { label, value, status };
+}
+
 async function fetchSystemInfo() {
   const system = await fetch('/api/system-info').then((res) => res.json());
 
@@ -6,40 +40,17 @@ async function fetchSystemInfo() {
   if (typeof system.cpu === 'number') {
     const label = 'CPU';
     const value = `${system.cpu.toFixed(2)}%`;
-    const status =
-      system.cpu >= 90 ? 'danger' : system.cpu >= 70 ? 'warning' : null;
+    const status = getUsageStatus(system.cpu);
 
     info.push({ label, value, status });
   }
 
   if (system.ram) {
-    const label = 'RAM';
-    const value = `${system.ram.used.toFixed(
-      2
-    )} GB / ${system.ram.total.toFixed(2)} GB`;
-    const status =
-      system.ram.used >= system.ram.total * 0.9
-        ? 'danger'
-        : system.ram.used >= system.ram.total * 0.7
-          ? 'warning'
-          : null;
-
-    info.push({ label, value, status });
+    info.push(getUsageInfo('RAM', system.ram));
   }
 
-  if (system.storage) {
-    system.storage.forEach((it) => {
-      const label = `Disk (${it.mount})`;
-      const value = `${it.used.toFixed(2)} GB / ${it.total.toFixed(2)} GB`;
-      const status =
-        it.used >= it.total * 0.9
-          ? 'danger'
-          : it.used >= it.total * 0.7
-            ? 'warning'
-            : null;
-
-      info.push({ label, value, status });
-    });
+  for (const disk of system.storage ?? []) {
+    info.push(getUsageInfo(`Disk (${disk.mount})`, disk));
   }
 
   const section = document.getElementById('system-info');

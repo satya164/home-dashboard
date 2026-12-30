@@ -11,11 +11,14 @@ export type AppStatus = {
   state: string;
 };
 
+export type MemoryPressure = 'normal' | 'warning' | 'critical';
+
 export type SystemInfo = {
   cpu: number | null;
   ram: {
     used: number;
     total: number;
+    pressure?: MemoryPressure | null;
   } | null;
   storage: Array<{
     mount: string;

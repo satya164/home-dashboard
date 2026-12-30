@@ -1,66 +1,120 @@
+import { execFile } from 'node:child_process';
 import fs from 'node:fs';
-import { statfs } from 'node:fs/promises';
+import { readFile, statfs } from 'node:fs/promises';
 import os from 'node:os';
-import type { SystemInfo } from './types.ts';
+import { setTimeout } from 'node:timers/promises';
+import { promisify } from 'node:util';
+import type { MemoryPressure, SystemInfo } from './types.ts';
 
+const execFileAsync = promisify(execFile);
 const HOST_PROC = '/host/proc';
 const HOST_ROOTFS = '/host/rootfs';
+const MACOS_MEMORY_PRESSURE = new Map<number, MemoryPressure>([
+  [1, 'normal'],
+  [2, 'warning'],
+  [4, 'critical'],
+]);
 
 // Detect if host paths are mounted (i.e. running in a container)
 const useHostProc = fs.existsSync(HOST_PROC);
 const useHostRootfs = fs.existsSync(HOST_ROOTFS);
 
 export async function getSystemInfo(): Promise<SystemInfo> {
-  return {
-    cpu: getCpuUsage(),
-    ram: getRamUsage(),
-    storage: await getDiskUsage(),
-  };
+  const [cpu, ram, storage] = await Promise.all([
+    getCpuUsage(),
+    getRamUsage(),
+    getDiskUsage(),
+  ]);
+
+  return { cpu, ram, storage };
 }
 
-function getCpuUsage() {
-  const [oneMinute] = os.loadavg();
-  const cores = useHostProc ? countCpuCores() : os.cpus().length || 1;
-  const percentage = (oneMinute / cores) * 100;
+async function getCpuUsage() {
+  const start = await getCpuTimes();
 
-  if (!Number.isFinite(percentage)) {
+  if (!start) {
     return null;
   }
 
-  return Math.max(0, Math.min(100, Number(percentage.toFixed(2))));
-}
+  await setTimeout(1000);
 
-function countCpuCores() {
-  try {
-    const cpuinfo = fs.readFileSync(`${HOST_PROC}/cpuinfo`, 'utf-8');
-    const cores = cpuinfo.match(/^processor\s*:/gm)?.length ?? 0;
-    return cores || 1;
-  } catch {
-    return os.cpus().length || 1;
+  const end = await getCpuTimes();
+
+  if (!end) {
+    return null;
   }
+
+  const busy = end.busy - start.busy;
+  const total = end.total - start.total;
+
+  return total > 0 && busy >= 0 && busy <= total ? (busy / total) * 100 : null;
 }
 
-function getRamUsage() {
+async function getCpuTimes() {
+  if (useHostProc || process.platform === 'linux') {
+    const proc = useHostProc ? HOST_PROC : '/proc';
+
+    try {
+      const stat = await readFile(`${proc}/stat`, 'utf-8');
+      const [user, nice, system, idle, wait, irq, softirq, steal] = stat
+        .split(/\s+/, 9)
+        .slice(1)
+        .map(Number);
+
+      const busy = user + nice + system + irq + softirq;
+
+      return { busy, total: busy + idle + wait + steal };
+    } catch {
+      return null;
+    }
+  }
+
+  let busy = 0;
+  let idle = 0;
+
+  for (const { times } of os.cpus()) {
+    busy += times.user + times.nice + times.sys + times.irq;
+    idle += times.idle;
+  }
+
+  return { busy, total: busy + idle };
+}
+
+async function getRamUsage() {
   if (useHostProc) {
     return getHostRamUsage();
   }
 
   const total = os.totalmem();
-  const free = os.freemem();
 
   if (!total) {
     return null;
   }
 
-  return {
-    used: bytesToGb(total - free),
-    total: bytesToGb(total),
-  };
+  const ram = { used: total - os.freemem(), total };
+
+  if (process.platform !== 'darwin') {
+    return ram;
+  }
+
+  try {
+    const { stdout } = await execFileAsync('/usr/sbin/sysctl', [
+      '-n',
+      'kern.memorystatus_vm_pressure_level',
+    ]);
+
+    return {
+      ...ram,
+      pressure: MACOS_MEMORY_PRESSURE.get(Number(stdout)) ?? null,
+    };
+  } catch {
+    return { ...ram, pressure: null };
+  }
 }
 
-function getHostRamUsage() {
+async function getHostRamUsage() {
   try {
-    const meminfo = fs.readFileSync(`${HOST_PROC}/meminfo`, 'utf-8');
+    const meminfo = await readFile(`${HOST_PROC}/meminfo`, 'utf-8');
     const values = new Map<string, number>();
 
     for (const line of meminfo.split('\n')) {
@@ -72,16 +126,13 @@ function getHostRamUsage() {
     }
 
     const total = values.get('MemTotal') ?? 0;
-    const available = values.get('MemAvailable') ?? values.get('MemFree') ?? 0;
+    const available = values.get('MemAvailable') ?? values.get('MemFree');
 
-    if (!total) {
+    if (!total || available == null) {
       return null;
     }
 
-    return {
-      used: bytesToGb(total - available),
-      total: bytesToGb(total),
-    };
+    return { used: total - available, total };
   } catch {
     return null;
   }
@@ -114,29 +165,23 @@ const VIRTUAL_FS_TYPES = new Set([
 ]);
 
 async function getDiskUsage() {
-  const mounts = useHostRootfs
-    ? getHostMountPoints()
-    : getLocalMountPoints();
-
-  if (!mounts.length) {
-    return null;
-  }
+  const mounts = await getMountPoints();
 
   const disks = await Promise.all(
     mounts.map(async (mount) => {
       try {
-        const stats = await statfs(mount);
+        const path = useHostRootfs ? `${HOST_ROOTFS}${mount}` : mount;
+        const stats = await statfs(path);
         const total = stats.blocks * stats.bsize;
-        const free = stats.bavail * stats.bsize;
 
         if (!total) {
           return null;
         }
 
         return {
-          mount: useHostRootfs ? mount.slice(HOST_ROOTFS.length) || '/' : mount,
-          used: bytesToGb(total - free),
-          total: bytesToGb(total),
+          mount,
+          used: (stats.blocks - stats.bfree) * stats.bsize,
+          total,
         };
       } catch {
         return null;
@@ -144,69 +189,78 @@ async function getDiskUsage() {
     })
   );
 
-  const result = disks.filter(
-    (d): d is NonNullable<typeof d> => Boolean(d)
-  );
+  const result = disks.filter((disk) => disk != null);
 
   return result.length ? result : null;
 }
 
-function parseMountPoints(content: string) {
-  const byDevice = new Map<string, string>();
+async function readMountPoints(path: string) {
+  const content = await readFile(path, 'utf-8');
+  const mounts = new Map<string, { device: string; source: string }>();
 
   for (const line of content.split('\n')) {
-    const [device, mount, fstype] = line.split(' ');
+    const [fields, filesystem] = line.split(' - ');
 
-    if (!device || !mount || !fstype) {
+    if (!filesystem) {
       continue;
     }
 
-    if (VIRTUAL_FS_TYPES.has(fstype)) {
+    const [, , device, , target] = fields.split(' ');
+    const [type, source] = filesystem.split(' ');
+
+    if (VIRTUAL_FS_TYPES.has(type)) {
       continue;
     }
 
-    if (
-      mount.startsWith('/boot') ||
-      mount.startsWith('/snap')
-    ) {
-      continue;
-    }
+    const mount = target.replace(/\\([0-7]{3})/g, (_, octal) =>
+      String.fromCharCode(parseInt(octal, 8))
+    );
 
-    // Keep the shortest mount path per device to dedup bind mounts
-    const existing = byDevice.get(device);
-
-    if (!existing || mount.length < existing.length) {
-      byDevice.set(device, mount);
-    }
+    mounts.set(mount, { device, source });
   }
 
-  return [...byDevice.values()];
+  return mounts;
 }
 
-function getHostMountPoints() {
-  try {
-    // Read PID 1's mounts to get the host's root mount namespace.
-    // /host/proc/mounts resolves to self/mounts which gives the
-    // container's mount namespace, not the host's.
-    const content = fs.readFileSync(`${HOST_PROC}/1/mounts`, 'utf-8');
+async function getMountPoints() {
+  if (process.platform !== 'linux') {
+    return ['/'];
+  }
 
-    return parseMountPoints(content).map((m) => `${HOST_ROOTFS}${m}`);
+  try {
+    const local = await readMountPoints('/proc/self/mountinfo');
+
+    // Read PID 1's mounts to get the host's root mount namespace.
+    // /host/proc/self/mountinfo gives the container's mount namespace.
+    const mounts = useHostRootfs
+      ? await readMountPoints(`${HOST_PROC}/1/mountinfo`)
+      : local;
+    const byDevice = new Map<string, string>();
+
+    for (const [mount, { device, source }] of mounts) {
+      if (/^\/(boot|snap)(\/|$)/.test(mount)) {
+        continue;
+      }
+
+      if (useHostRootfs) {
+        const path = mount === '/' ? HOST_ROOTFS : `${HOST_ROOTFS}${mount}`;
+
+        if (local.get(path)?.device !== device) {
+          continue;
+        }
+      }
+
+      // Keep the shortest mount path per device to dedup bind mounts
+      const key = source.startsWith('/dev/') ? source : device;
+      const existing = byDevice.get(key);
+
+      if (!existing || mount.length < existing.length) {
+        byDevice.set(key, mount);
+      }
+    }
+
+    return [...byDevice.values()];
   } catch {
     return [];
   }
-}
-
-function getLocalMountPoints() {
-  try {
-    const content = fs.readFileSync('/proc/mounts', 'utf-8');
-
-    return parseMountPoints(content);
-  } catch {
-    // No /proc/mounts (e.g. macOS) — fall back to root
-    return ['/'];
-  }
-}
-
-function bytesToGb(value: number) {
-  return Number((value / 1024 ** 3).toFixed(2));
 }
