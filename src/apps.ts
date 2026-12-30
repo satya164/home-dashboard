@@ -3,6 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { finished } from 'node:stream/promises';
+import type Docker from 'dockerode';
 import type { z } from 'zod';
 import type { schema } from './config.ts';
 import { docker, getContainerName, getImageName } from './docker.ts';
@@ -14,6 +15,10 @@ type IconUpdate = { id: string; icon: string };
 type IconListener = (update: IconUpdate | null) => void;
 
 type Config = z.infer<typeof schema>;
+
+type ContainerInfo = Docker.ContainerInfo & {
+  Health?: { Status: string };
+};
 
 const ICON_SOURCE =
   'https://raw.githubusercontent.com/homarr-labs/dashboard-icons/refs/heads/main';
@@ -89,11 +94,11 @@ export async function discoverApps(config: Config): Promise<App[]> {
           );
         }
 
-        if (!app.url) {
+        if (app.container || !app.url) {
           return null;
         }
 
-        const name = app.name ?? app.container;
+        const { name } = app;
 
         if (name == null) {
           throw new Error(
@@ -102,9 +107,9 @@ export async function discoverApps(config: Config): Promise<App[]> {
         }
 
         return {
-          id: app.container || name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
+          id: name.toLowerCase().replace(/[^a-z0-9]+/g, '-'),
           image: undefined,
-          container: app.container,
+          container: undefined,
           icon: app.icon,
           name,
           url: app.url,
@@ -113,19 +118,9 @@ export async function discoverApps(config: Config): Promise<App[]> {
     )
   ).filter((app) => app != null);
 
-  const apps = [
-    ...containerApps.filter((app) =>
-      customApps.some((c) => c.container !== app.container)
-    ),
-    ...customApps.map((app) => {
-      if (app.container) {
-        const match = containerApps.find((c) => c.container === app.container);
-        return { ...match, ...app };
-      }
-
-      return app;
-    }),
-  ].sort((a, b) => a.name.localeCompare(b.name));
+  const apps = [...containerApps, ...customApps].sort((a, b) =>
+    a.name.localeCompare(b.name)
+  );
 
   const resolved = await Promise.all(
     apps.map(async (app): Promise<App> => {
@@ -151,7 +146,10 @@ export async function discoverApps(config: Config): Promise<App[]> {
 }
 
 export async function getStatuses(config: Config): Promise<AppStatus[]> {
-  const containers = await docker.listContainers({ all: true });
+  const containers: ContainerInfo[] = await docker.listContainers({
+    all: true,
+  });
+
   const configApps = config.apps ?? [];
 
   const containerStatuses: AppStatus[] = containers
@@ -167,6 +165,15 @@ export async function getStatuses(config: Config): Promise<AppStatus[]> {
       // If the app has a request config, skip container state — it'll be checked via HTTP below
       if (custom?.request) {
         return null;
+      }
+
+      const health = container.Health?.Status;
+
+      if (
+        container.State === 'running' &&
+        (health === 'starting' || health === 'unhealthy')
+      ) {
+        return { id: name, state: health };
       }
 
       return {

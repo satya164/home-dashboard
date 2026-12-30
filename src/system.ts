@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import fs from 'node:fs';
-import { readFile, statfs } from 'node:fs/promises';
+import { readdir, readFile, statfs } from 'node:fs/promises';
 import os from 'node:os';
 import { promisify } from 'node:util';
 import type { CpuTimes, MemoryPressure, SystemInfo } from './types.ts';
@@ -8,6 +8,8 @@ import type { CpuTimes, MemoryPressure, SystemInfo } from './types.ts';
 const execFileAsync = promisify(execFile);
 const HOST_PROC = '/host/proc';
 const HOST_ROOTFS = '/host/rootfs';
+const HWMON = '/sys/class/hwmon';
+const CPU_SENSOR = /^(coretemp|k10temp|(cpu|soc|package).*_thermal)$/;
 const MACOS_MEMORY_PRESSURE = new Map<number, MemoryPressure>([
   [1, 'normal'],
   [2, 'warning'],
@@ -27,13 +29,14 @@ sampleCpuTimes();
 setInterval(sampleCpuTimes, CPU_SAMPLE_INTERVAL);
 
 export async function getSystemInfo(): Promise<SystemInfo> {
-  const [cpu, ram, storage] = await Promise.all([
+  const [cpu, temperature, ram, storage] = await Promise.all([
     getCpuUsage(),
+    getCpuTemperature(),
     getRamUsage(),
     getDiskUsage(),
   ]);
 
-  return { cpu, ram, storage };
+  return { cpu, temperature, ram, storage };
 }
 
 async function sampleCpuTimes() {
@@ -92,6 +95,43 @@ async function getCpuTimes(): Promise<CpuTimes | null> {
   }
 
   return { busy, total: busy + idle };
+}
+
+async function getCpuTemperature() {
+  try {
+    const temperatures: number[] = [];
+
+    for (const device of await readdir(HWMON)) {
+      const path = `${HWMON}/${device}`;
+      const name = (await readFile(`${path}/name`, 'utf-8')).trim();
+
+      if (!CPU_SENSOR.test(name)) {
+        continue;
+      }
+
+      const files = await readdir(path);
+
+      let inputs = files.filter((file) => /^temp\d+_input$/.test(file));
+
+      if (name === 'k10temp') {
+        // FIXME: Some AMD CPUs add an offset of up to 27°C to the first sensor.
+        // and the second sensor has the real temperature.
+        inputs = inputs.includes('temp2_input')
+          ? ['temp2_input']
+          : ['temp1_input'];
+      }
+
+      for (const input of inputs) {
+        const value = await readFile(`${path}/${input}`, 'utf-8');
+
+        temperatures.push(Number(value) / 1000);
+      }
+    }
+
+    return temperatures.length ? Math.max(...temperatures) : null;
+  } catch {
+    return null;
+  }
 }
 
 async function getRamUsage() {

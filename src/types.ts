@@ -20,6 +20,7 @@ export type CpuTimes = {
 
 export type SystemInfo = {
   cpu: number | null;
+  temperature: number | null;
   ram: {
     used: number;
     total: number;

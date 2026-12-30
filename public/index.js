@@ -12,8 +12,8 @@ function formatBytes(bytes) {
   return `${value.toFixed(unit === 0 ? 0 : 2)} ${byteUnits[unit]}`;
 }
 
-function getUsageStatus(percentage) {
-  return percentage >= 90 ? 'danger' : percentage >= 70 ? 'warning' : null;
+function getStatus(value, warning = 70) {
+  return value >= 90 ? 'danger' : value >= warning ? 'warning' : null;
 }
 
 function getUsageInfo(label, { used, total, pressure }) {
@@ -22,7 +22,7 @@ function getUsageInfo(label, { used, total, pressure }) {
   let status = null;
 
   if (pressure === undefined) {
-    status = getUsageStatus((used / total) * 100);
+    status = getStatus((used / total) * 100);
   } else if (pressure === 'critical') {
     status = 'danger';
   } else if (pressure === 'warning') {
@@ -40,7 +40,15 @@ async function fetchSystemInfo() {
   if (typeof system.cpu === 'number') {
     const label = 'CPU';
     const value = `${Math.round(system.cpu)}%`;
-    const status = getUsageStatus(system.cpu);
+    const status = getStatus(system.cpu);
+
+    info.push({ label, value, status });
+  }
+
+  if (typeof system.temperature === 'number') {
+    const label = 'Temp';
+    const value = `${Math.round(system.temperature)}°C`;
+    const status = getStatus(system.temperature, 80);
 
     info.push({ label, value, status });
   }

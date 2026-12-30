@@ -255,11 +255,13 @@ main {
   background-color: var(--color-status-running);
 }
 
+.app-status[data-status='starting'],
 .app-status[data-status='restarting'],
 .app-status[data-status='paused'] {
   background-color: var(--color-status-warning);
 }
 
+.app-status[data-status='unhealthy'],
 .app-status[data-status='exited'],
 .app-status[data-status='dead'],
 .app-status[data-status='created'],
